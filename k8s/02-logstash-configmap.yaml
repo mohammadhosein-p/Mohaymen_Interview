@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: logstash-config
+  namespace: elk
+data:
+  logstash.yml: |
+    http.host: "0.0.0.0"
+    xpack.monitoring.enabled: false
+    queue.type: persisted
+    queue.max_bytes: 512mb
+  logstash.conf: |
+    input {
+      file {
+        path => "/data/processing/*.json"
+        start_position => "beginning"
+        sincedb_path => "/usr/share/logstash/data/sincedb_logs"
+      }
+    }
+
+    output {
+      elasticsearch {
+        hosts => ["http://elasticsearch:9200"]
+        user => "logstash_writer"
+        password => "${LOGSTASH_WRITER_PASSWORD}"
+        index => "app-logs-test"
+      }
+    }

@@ -1,0 +1,4 @@
+http.host: "0.0.0.0"
+xpack.monitoring.enabled: false
+queue.type: persisted
+queue.max_bytes: 512mb
