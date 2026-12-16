@@ -1,0 +1,69 @@
+---
+- name: "0.1 | Install prerequisite packages for Docker repository"
+  become: true
+  when: ansible_os_family == "Debian"
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - gnupg
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: "0.2 | Ensure /etc/apt/keyrings directory exists"
+  become: true
+  when: ansible_os_family == "Debian"
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: "0.3 | Download Docker official GPG key"
+  become: true
+  when: ansible_os_family == "Debian"
+  ansible.builtin.get_url:
+    url: "https://download.docker.com/linux/{{ ansible_distribution | lower }}/gpg"
+    dest: /etc/apt/keyrings/docker.asc
+    mode: "0644"
+
+- name: "0.4 | Add Docker official APT repository"
+  become: true
+  when: ansible_os_family == "Debian"
+  ansible.builtin.apt_repository:
+    repo: "deb [arch={{ docker_arch }} signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/{{ ansible_distribution | lower }} {{ ansible_distribution_release }} stable"
+    filename: docker
+    state: present
+
+- name: "0.5 | Install Docker Engine and Docker Compose v2 plugin"
+  become: true
+  when: ansible_os_family == "Debian"
+  ansible.builtin.apt:
+    name:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-compose-plugin
+    state: present
+    update_cache: true
+
+- name: "0.6 | Ensure Docker service is started and enabled"
+  become: true
+  ansible.builtin.systemd:
+    name: docker
+    state: started
+    enabled: true
+
+- name: "0.7 | Add current user to docker group"
+  become: true
+  ansible.builtin.user:
+    name: "{{ ansible_user_id }}"
+    groups: docker
+    append: true
+  register: docker_group_result
+
+- name: "0.8 | Reset SSH connection so docker group takes effect"
+  when:
+    - docker_group_result.changed
+    - ansible_connection | default('ssh') != 'local'
+  ansible.builtin.meta: reset_connection

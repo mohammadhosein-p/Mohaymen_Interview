@@ -1,0 +1,5 @@
+---
+k3s_api_endpoint: "{{ ansible_host | default('127.0.0.1') }}"
+k3s_version: ""
+k3s_disable_traefik: true
+k3s_use_cilium: false

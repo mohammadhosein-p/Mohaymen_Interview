@@ -1,0 +1,145 @@
+---
+- name: Ensure K3s config directory exists
+  become: true
+  ansible.builtin.file:
+    path: /etc/rancher/k3s
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Configure K3s server config file
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/rancher/k3s/config.yaml
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      write-kubeconfig-mode: "0644"
+      tls-san:
+        - "{{ k3s_api_endpoint }}"
+      {% if k3s_disable_traefik | bool %}
+      disable:
+        - traefik
+      {% endif %}
+      {% if k3s_use_cilium | bool %}
+      flannel-backend: "none"
+      disable-network-policy: true
+      disable-kube-proxy: true
+      {% endif %}
+  register: k3s_config
+
+- name: Check if K3s binary exists
+  become: true
+  ansible.builtin.stat:
+    path: /usr/local/bin/k3s
+  register: k3s_binary
+
+- name: Download K3s installation script
+  become: true
+  ansible.builtin.get_url:
+    url: https://get.k3s.io
+    dest: /tmp/k3s_install.sh
+    mode: "0700"
+  when: not k3s_binary.stat.exists
+
+- name: Install K3s server
+  become: true
+  ansible.builtin.command:
+    cmd: /tmp/k3s_install.sh
+  environment:
+    INSTALL_K3S_EXEC: "server"
+    INSTALL_K3S_VERSION: "{{ k3s_version }}"
+  when: not k3s_binary.stat.exists
+  changed_when: true
+
+- name: Configure K3s systemd proxy environment
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/k3s.service.env
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      HTTP_PROXY="http://127.0.0.1:{{ xray_http_port | default(1081) }}"
+      HTTPS_PROXY="http://127.0.0.1:{{ xray_http_port | default(1081) }}"
+      http_proxy="http://127.0.0.1:{{ xray_http_port | default(1081) }}"
+      https_proxy="http://127.0.0.1:{{ xray_http_port | default(1081) }}"
+      NO_PROXY="127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,.svc,.cluster.local"
+      no_proxy="127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,.svc,.cluster.local"
+  register: k3s_proxy_env
+  when:
+    - xray_local_config is defined
+    - xray_local_config.stat.exists
+
+- name: Reload systemd and restart K3s if configuration changed
+  become: true
+  ansible.builtin.systemd:
+    name: k3s
+    daemon_reload: true
+    state: restarted
+  when: >-
+    (k3s_binary.stat.exists and k3s_config is changed)
+    or (k3s_proxy_env is defined and k3s_proxy_env is changed)
+
+- name: Ensure K3s service is enabled and running
+  become: true
+  ansible.builtin.systemd:
+    name: k3s
+    enabled: true
+    state: started
+
+- name: Wait for K3s Kubernetes API
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: 6443
+    delay: 5
+    timeout: 120
+
+- name: Ensure default .kube directory exists
+  become: true
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/.kube"
+    state: directory
+    owner: "{{ ansible_user_id }}"
+    mode: "0755"
+
+- name: Copy K3s kubeconfig to default user kubeconfig (for Helm & CLI)
+  become: true
+  ansible.builtin.copy:
+    src: /etc/rancher/k3s/k3s.yaml
+    dest: "{{ ansible_env.HOME }}/.kube/config"
+    remote_src: true
+    owner: "{{ ansible_user_id }}"
+    mode: "0600"
+
+- name: Install python3-kubernetes for Ansible kubernetes.core module
+  become: true
+  when: ansible_os_family == "Debian"
+  ansible.builtin.apt:
+    name: python3-kubernetes
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Get Kubernetes nodes
+  become: true
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Node
+    kubeconfig: /etc/rancher/k3s/k3s.yaml
+  register: k3s_nodes
+  retries: 12
+  delay: 5
+  until: k3s_nodes.resources | length > 0
+
+- name: Display Kubernetes nodes
+  ansible.builtin.debug:
+    msg: >-
+      K3s cluster is ready.
+      Nodes: {{
+        k3s_nodes.resources
+        | map(attribute='metadata.name')
+        | list
+      }}
