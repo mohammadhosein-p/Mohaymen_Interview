@@ -1,0 +1,52 @@
+---
+- name: "4.1 | Deploy Kibana and Logstash manifests"
+  become: true
+  kubernetes.core.k8s:
+    kubeconfig: /etc/rancher/k3s/k3s.yaml
+    src: "{{ target_dir }}/k8s/{{ item }}"
+    state: present
+  loop:
+    - 04-kibana.yaml
+    - 05-logstash.yaml
+
+- name: "5.1 | Verify logstash_writer authentication against Elasticsearch"
+  ansible.builtin.uri:
+    url: "{{ es_url }}/_security/_authenticate"
+    method: GET
+    url_username: logstash_writer
+    url_password: "{{ logstash_writer_password }}"
+    force_basic_auth: true
+    return_content: true
+    use_proxy: false
+    status_code: 200
+  register: ls_auth_check
+
+- name: "5.2 | Wait until Kibana is ready"
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:5601/login"
+    method: GET
+    use_proxy: false
+    status_code: 200
+  register: kibana_check
+  until: kibana_check.status == 200
+  retries: 60
+  delay: 5
+
+- name: "5.3 | Wait until Logstash monitoring API is ready"
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:9600/_node/stats/pipelines"
+    method: GET
+    use_proxy: false
+    status_code: 200
+  register: logstash_check
+  until: logstash_check.status == 200
+  retries: 60
+  delay: 5
+
+- name: "5.4 | Print deployment summary"
+  ansible.builtin.debug:
+    msg:
+      - "Deployment completed successfully!"
+      - "Elasticsearch Health: {{ es_health.json.status }}"
+      - "Logstash Authenticated User: {{ ls_auth_check.json.username }} (Roles: {{ ls_auth_check.json.roles }})"
+      - "Kibana URL: http://127.0.0.1:5601"

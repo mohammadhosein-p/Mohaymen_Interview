@@ -1,0 +1,82 @@
+---
+- name: "2.1 | Deploy Elasticsearch StatefulSet, Service, and PVC"
+  become: true
+  kubernetes.core.k8s:
+    kubeconfig: /etc/rancher/k3s/k3s.yaml
+    src: "{{ target_dir }}/k8s/03-elasticsearch.yaml"
+    state: present
+
+- name: "2.2 | Wait until Elasticsearch cluster health is green or yellow"
+  ansible.builtin.uri:
+    url: "{{ es_url }}/_cluster/health"
+    method: GET
+    url_username: elastic
+    url_password: "{{ elastic_password }}"
+    force_basic_auth: true
+    use_proxy: false
+    return_content: true
+    status_code: 200
+  register: es_health
+  until:
+    - es_health.status | default(0) == 200
+    - es_health.json is defined
+    - es_health.json.status in ['green', 'yellow']
+  retries: 60
+  delay: 5
+
+- name: "3.1 | Set password for built-in kibana_system user"
+  ansible.builtin.uri:
+    url: "{{ es_url }}/_security/user/kibana_system/_password"
+    method: POST
+    url_username: elastic
+    url_password: "{{ elastic_password }}"
+    force_basic_auth: true
+    use_proxy: false
+    body_format: json
+    body:
+      password: "{{ kibana_system_password }}"
+    status_code: 200
+  # no_log: true
+
+- name: "3.2 | Create least-privilege role for Logstash (logstash_writer_role)"
+  ansible.builtin.uri:
+    url: "{{ es_url }}/_security/role/logstash_writer_role"
+    method: PUT
+    url_username: elastic
+    url_password: "{{ elastic_password }}"
+    force_basic_auth: true
+    use_proxy: false
+    body_format: json
+    body:
+      cluster:
+        - manage_index_templates
+        - monitor
+        - manage_ilm
+      indices:
+        - names:
+            - "app-logs-*"
+            - "logs-dlq-*"
+          privileges:
+            - write
+            - create
+            - create_index
+            - manage
+            - manage_ilm
+    status_code: 200
+
+- name: "3.3 | Create dedicated logstash_writer user (no superuser)"
+  ansible.builtin.uri:
+    url: "{{ es_url }}/_security/user/logstash_writer"
+    method: PUT
+    url_username: elastic
+    url_password: "{{ elastic_password }}"
+    force_basic_auth: true
+    use_proxy: false
+    body_format: json
+    body:
+      password: "{{ logstash_writer_password }}"
+      roles:
+        - logstash_writer_role
+      full_name: "Logstash Pipeline Writer"
+    status_code: 200
+  no_log: true

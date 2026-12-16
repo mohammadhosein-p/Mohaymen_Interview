@@ -1,0 +1,64 @@
+---
+- name: "1.1 | Set vm.max_map_count for Elasticsearch"
+  become: true
+  ansible.posix.sysctl:
+    name: vm.max_map_count
+    value: "262144"
+    sysctl_set: true
+    state: present
+    reload: true
+
+- name: "1.2 | Ensure project and data directories exist"
+  become: true
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ ansible_user_id }}"
+    group: "{{ ansible_user_id }}"
+    mode: "0755"
+  loop:
+    - "{{ target_dir }}"
+    - "{{ target_dir }}/data/incoming"
+    - "{{ target_dir }}/data/processing"
+    - "{{ target_dir }}/data/archive"
+
+- name: "1.3 | Copy Kubernetes manifests to remote VPS (skipped on local)"
+  when: ansible_connection | default('ssh') != 'local'
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../k8s"
+    dest: "{{ target_dir }}/"
+    directory_mode: "0755"
+    mode: "0644"
+
+- name: "1.4 | Apply elk Kubernetes namespace"
+  become: true
+  kubernetes.core.k8s:
+    kubeconfig: /etc/rancher/k3s/k3s.yaml
+    src: "{{ target_dir }}/k8s/00-namespace.yaml"
+    state: present
+
+- name: "1.5 | Create or update elk-secrets Kubernetes Secret from secrets.yml"
+  become: true
+  kubernetes.core.k8s:
+    kubeconfig: /etc/rancher/k3s/k3s.yaml
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: elk-secrets
+        namespace: elk
+      type: Opaque
+      stringData:
+        ELASTIC_PASSWORD: "{{ elastic_password }}"
+        KIBANA_SYSTEM_PASSWORD: "{{ kibana_system_password }}"
+        LOGSTASH_WRITER_PASSWORD: "{{ logstash_writer_password }}"
+        KIBANA_ENCRYPTION_KEY: "{{ kibana_encryption_key }}"
+  no_log: true
+
+- name: "1.6 | Apply logstash-config Kubernetes ConfigMap"
+  become: true
+  kubernetes.core.k8s:
+    kubeconfig: /etc/rancher/k3s/k3s.yaml
+    src: "{{ target_dir }}/k8s/02-logstash-configmap.yaml"
+    state: present
