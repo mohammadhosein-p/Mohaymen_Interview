@@ -1,0 +1,6 @@
+.env
+ansible/vars/secrets.yml
+ansible/inventory/vps.ini
+ansible/roles/xray/files/config.json
+data/
+notes.txt

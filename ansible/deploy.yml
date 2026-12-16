@@ -1,0 +1,33 @@
+---
+- name: Deploy and Configure ELK Stack with Security on K3s
+  hosts: elk_hosts
+  gather_facts: true
+
+  vars_files:
+    - vars/secrets.yml
+
+  vars:
+    target_dir: "{{ project_dir | default(playbook_dir + '/..') }}"
+    es_url: "http://127.0.0.1:9200"
+
+  roles:
+    - role: xray
+      become: true
+      tags:
+        - xray
+
+    - role: k3s
+      tags:
+        - k3s
+
+    - role: elk_prepare
+      tags:
+        - elk_prepare
+
+    - role: elasticsearch
+      tags:
+        - elasticsearch
+
+    - role: elk_services
+      tags:
+        - elk_services
