@@ -1,0 +1,136 @@
+=== FILE SUMMARY ===
+20231101.json: records=5778, BOM=True, CRLF=True, errors=0
+20231102.json: records=5779, BOM=True, CRLF=True, errors=0
+20231103.json: records=5779, BOM=True, CRLF=True, errors=0
+20231104.json: records=3532, BOM=True, CRLF=True, errors=0
+  [ERROR] dlq_full_test.json at pos 0: Expecting property name enclosed in double quotes: line 3 column 3 (char 37)
+dlq_full_test.json: records=0, BOM=False, CRLF=True, errors=1
+  [ERROR] dlq_test.json at pos 0: Expecting property name enclosed in double quotes: line 3 column 3 (char 28)
+dlq_test.json: records=0, BOM=False, CRLF=True, errors=1
+
+=== GLOBAL COUNTS ===
+Total records : 20868
+Unique IDs    : 20868
+Duplicate IDs : 0
+Missing IDs   : 0
+Min timestamp : 2023-11-01T00:00:06.134677+03:30
+Max timestamp : 2023-11-04T14:40:16.008756+03:30
+
+=== PROCESS TAGS ===
+  'Performance.Metric.StatisticsPartial': 20788
+  'Performance.GC.StatisticsPartial': 76
+  'log.rotation.Event': 4
+
+=== LOG TYPES (raw repr) ===
+  'statisticsPartial ': 20864
+  'event': 4
+
+=== ROOT FIELDS & TYPES ===
+  destination_ip: ['NoneType']
+  destination_ip_port: ['NoneType']
+  details: ['dict']
+  distributed_transaction_id: ['NoneType']
+  id: ['str']
+  log_type: ['str']
+  origin_ip: ['NoneType']
+  origin_ip_port: ['NoneType']
+  parent_proc: ['NoneType']
+  process_tag: ['str']
+  request_id: ['NoneType']
+  source_ip: ['NoneType']
+  source_ip_chain: ['NoneType']
+  source_ip_chain_port: ['NoneType']
+  source_ip_port: ['NoneType']
+  timestamp: ['str']
+  token_user_name: ['NoneType']
+  token_user_name_title: ['NoneType']
+  transaction_id: ['str']
+  user_name: ['NoneType']
+  user_name_title: ['NoneType']
+
+=== DETAILS FIELDS & TYPES ===
+  details.LOHSize: ['int']
+  details.activity: ['str']
+  details.area: ['str']
+  details.cpuCoreCount: ['int']
+  details.cpuProcKernel: ['float']
+  details.cpuProcTotal: ['float']
+  details.cpuProcUser: ['float']
+  details.cpuSysKernel: ['float']
+  details.cpuSysTotal: ['float']
+  details.cpuSysUser: ['float']
+  details.fail: ['int']
+  details.full_version: ['str']
+  details.gen0Size: ['int']
+  details.gen1Size: ['int']
+  details.gen2Size: ['int']
+  details.generation: ['int']
+  details.major_version: ['str']
+  details.memoryProcGCTotal: ['int']
+  details.memoryProcNonpagedSystem: ['int']
+  details.memoryProcPaged: ['int']
+  details.memoryProcPagedSystem: ['int']
+  details.memoryProcPeakPaged: ['int']
+  details.memoryProcPeakVirtual: ['int']
+  details.memoryProcPeakWorkingSet: ['int']
+  details.memoryProcPeakWorkingSetPer: ['float']
+  details.memoryProcPrivate: ['int']
+  details.memoryProcPrivatePer: ['float']
+  details.memoryProcVirtual: ['int']
+  details.memoryProcWorkingSet: ['int']
+  details.memoryProcWorkingSetPer: ['float']
+  details.memorySysFree: ['int']
+  details.memorySysFreePer: ['float']
+  details.memorySysTotal: ['int']
+  details.memorySysUse: ['int']
+  details.memorySysUsePer: ['float']
+  details.numberOfCollections: ['int']
+  details.process_name: ['str']
+  details.reason: ['str']
+  details.service_name: ['str']
+  details.success: ['int']
+  details.threadCompletionPort: ['int']
+  details.threadFreeWorker: ['int']
+
+=== SAMPLE PER PROCESS_TAG (excluding already seen) ===
+
+--- Sample for 'Performance.GC.StatisticsPartial' ---
+{
+  "id": "a4160b96-348f-4d85-947e-9ea4c2f28abf",
+  "process_tag": "Performance.GC.StatisticsPartial",
+  "parent_proc": null,
+  "timestamp": "2023-11-01T00:10:57.912340+03:30",
+  "user_name": null,
+  "token_user_name": null,
+  "distributed_transaction_id": null,
+  "transaction_id": "a4160b96-348f-4d85-947e-9ea4c2f28abf",
+  "request_id": null,
+  "log_type": "statisticsPartial ",
+  "user_name_title": null,
+  "token_user_name_title": null,
+  "source_ip_port": null,
+  "source_ip": null,
+  "source_ip_chain_port": null,
+  "source_ip_chain": null,
+  "origin_ip_port": null,
+  "origin_ip": null,
+  "destination_ip_port": null,
+  "destination_ip": null,
+  "details": {
+    "process_name": "MSSE.BaseModule",
+    "service_name": "MSSE.BaseModule",
+    "full_version": "28.0.4.0",
+    "major_version": "28",
+    "area": "Performance",
+    "activity": "GC",
+    "success": 1,
+    "fail": 0,
+    "reason": "InducedNotForced",
+    "gen0Size": 12035392,
+    "gen1Size": 26592,
+    "gen2Size": 49425448,
+    "LOHSize": 78748208,
+    "generation": 1,
+    "numberOfCollections": 268
+  }
+}

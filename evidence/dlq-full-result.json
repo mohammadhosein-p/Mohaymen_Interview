@@ -1,0 +1,83 @@
+{
+    "took": 0,
+    "timed_out": false,
+    "_shards": {
+        "total": 1,
+        "successful": 1,
+        "skipped": 0,
+        "failed": 0
+    },
+    "hits": {
+        "total": {
+            "value": 6,
+            "relation": "eq"
+        },
+        "max_score": 1.0,
+        "hits": [
+            {
+                "_index": "logs-dlq-2026.12.17",
+                "_id": "CTechKIBEnk_Rr-LItjH",
+                "_score": 1.0,
+                "_source": {
+                    "message": "{\r\n  \"id\": \"test-truncated-1\",\r\n  \"process_tag\": \"Performance.Metric.StatisticsPartial\",\r\n  \"timestamp\": \"2023-11-01T12:05:00.000000+03:30\",\r\n  \"details\": {\r\n    \"cpuSysTotal\": 1.25",
+                    "dlq_reason": "truncated_record",
+                    "source_file": "/data/processing/dlq_v2_test.json"
+                }
+            },
+            {
+                "_index": "logs-dlq-2026.12.17",
+                "_id": "CDechKIBEnk_Rr-LENjw",
+                "_score": 1.0,
+                "_source": {
+                    "es_error_reason": "Could not index event to Elasticsearch. status: 400, action: [\"index\", {:_id=>\"test-bad-type-1\", :_index=>\"app-logs-2023.11.01\", :routing=>nil}, {\"host\"=>{\"name\"=>\"logstash-6d5f954b48-5kqft\"}, \"log\"=>{\"file\"=>{\"path\"=>\"/data/processing/dlq_v2_test.json\"}}, \"details\"=>{\"cpuCoreCount\"=>\"four_cores_invalid_int\"}, \"source_file\"=>\"/data/processing/dlq_v2_test.json\", \"tags\"=>[\"multiline\"], \"process_tag\"=>\"Performance.Metric.StatisticsPartial\", \"timestamp\"=>\"2023-11-01T12:00:00.000000+03:30\", \"@timestamp\"=>2023-11-01T08:30:00.000Z, \"id\"=>\"test-bad-type-1\", \"@version\"=>\"1\", \"ingested_at\"=>\"2026-12-17T15:25:44.417307390Z\", \"log_type\"=>\"statisticsPartial\"}], response: {\"index\"=>{\"status\"=>400, \"error\"=>{\"type\"=>\"document_parsing_exception\", \"reason\"=>\"[1:132] failed to parse field [details.cpuCoreCount] of type [integer] in document with id 'test-bad-type-1'. Preview of field's value: 'four_cores_invalid_int'\", \"caused_by\"=>{\"type\"=>\"number_format_exception\", \"reason\"=>\"For input string: \\\"four_cores_invalid_int\\\"\"}}}}",
+                    "source_file": "/data/processing/dlq_v2_test.json",
+                    "message": "{\"host\":{\"name\":\"logstash-6d5f954b48-5kqft\"},\"log\":{\"file\":{\"path\":\"/data/processing/dlq_v2_test.json\"}},\"details\":{\"cpuCoreCount\":\"four_cores_invalid_int\"},\"source_file\":\"/data/processing/dlq_v2_test.json\",\"tags\":[\"multiline\",\"_es_mapping_failure\"],\"process_tag\":\"Performance.Metric.StatisticsPartial\",\"timestamp\":\"2023-11-01T12:00:00.000000+03:30\",\"@timestamp\":\"2023-11-01T08:30:00.000Z\",\"id\":\"test-bad-type-1\",\"ingested_at\":\"2026-12-17T15:25:44.417307390Z\",\"@version\":\"1\",\"log_type\":\"statisticsPartial\"}",
+                    "dlq_reason": "unexpected_field_type",
+                    "id": "test-bad-type-1"
+                }
+            },
+            {
+                "_index": "logs-dlq-2026.12.17",
+                "_id": "BDebhKIBEnk_Rr-L_dgc",
+                "_score": 1.0,
+                "_source": {
+                    "message": "{\r\n  \"id\": \"test-invalid-json-1\",\r\n  this_is_broken_json\r\n}",
+                    "dlq_reason": "invalid_json",
+                    "source_file": "/data/processing/dlq_v2_test.json"
+                }
+            },
+            {
+                "_index": "logs-dlq-2026.12.17",
+                "_id": "BTebhKIBEnk_Rr-L_dgc",
+                "_score": 1.0,
+                "_source": {
+                    "source_file": "/data/processing/dlq_v2_test.json",
+                    "message": "{\r\n  \"process_tag\": \"log.rotation.Event\",\r\n  \"timestamp\": \"2023-11-01T00:00:06+03:30\",\r\n  \"details\": {}\r\n}",
+                    "dlq_reason": "missing_id"
+                }
+            },
+            {
+                "_index": "logs-dlq-2026.12.17",
+                "_id": "BjebhKIBEnk_Rr-L_dgc",
+                "_score": 1.0,
+                "_source": {
+                    "source_file": "/data/processing/dlq_v2_test.json",
+                    "message": "{\r\n  \"id\": \"test-unknown-tag-1\",\r\n  \"process_tag\": \"Some.Unknown.Tag\",\r\n  \"timestamp\": \"2023-11-01T00:00:06+03:30\",\r\n  \"details\": {}\r\n}",
+                    "dlq_reason": "unknown_log_type",
+                    "id": "test-unknown-tag-1"
+                }
+            },
+            {
+                "_index": "logs-dlq-2026.12.17",
+                "_id": "BzebhKIBEnk_Rr-L_dgc",
+                "_score": 1.0,
+                "_source": {
+                    "source_file": "/data/processing/dlq_v2_test.json",
+                    "message": "{\r\n  \"id\": \"test-invalid-ts-1\",\r\n  \"process_tag\": \"log.rotation.Event\",\r\n  \"timestamp\": \"not-a-valid-timestamp\",\r\n  \"details\": {}\r\n}",
+                    "dlq_reason": "invalid_timestamp",
+                    "id": "test-invalid-ts-1"
+                }
+            }
+        ]
+    }
+}
