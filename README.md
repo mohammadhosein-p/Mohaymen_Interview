@@ -1,63 +1,84 @@
 <div dir="rtl" style="text-align: right;">
 
-# زیرساخت پایش و تحلیل متمرکز لاگ‌ها (ELK on K3s)
+# زیرساخت پایش و تحلیل متمرکز لاگ (SRE Log Monitoring)
 
-این پروژه پیاده‌سازی یک زیرساخت متمرکز برای جمع‌آوری، پردازش و تحلیل لاگ‌ها با **Elasticsearch، Logstash و Kibana** است. سرویس‌ها روی یک کلاستر سبک تک‌نود **K3s** مستقر شده‌اند و کل فرآیند نصب، تنظیمات امنیتی و بررسی سلامت با **Ansible** خودکارسازی شده است.
+این مخزن پیاده‌سازی زیرساخت متمرکز جمع‌آوری، پردازش، ذخیره‌سازی و پایش لاگ‌های عملکردی سرویس `MSSE.BaseModule` با استفاده از استک **ELK 8.17.0** (Logstash، Elasticsearch، Kibana) روی **K3s** و خودکارسازی استقرار با **Ansible** است.
 
-## ساختار و کامپوننت‌های زیرساخت
-تمام سرویس‌ها در Namespace اختصاصی `elk` اجرا می‌شوند:
-- **Elasticsearch:** به‌صورت `StatefulSet` تک‌نود با فضای ذخیره‌سازی پایدار (`es-data`) و احراز هویت فعال.
-- **Logstash:** به‌صورت `Deployment` با صف پایدار روی دیسک (`Persistent Queue`) و متصل به الاستیک از طریق کاربر محدود `logstash_writer` (بدون دسترسی Superuser).
-- **Kibana:** به‌صورت `Deployment` متصل به الاستیک با کاربر `kibana_system`.
+## ساختار مخزن (بخش‌های فعلی)
 
-برای امنیت بیشتر، پورت‌های `9200`، `5601` و `9600` فقط روی `127.0.0.1` باز شده‌اند و تمام رمزهای عبور از طریق `Kubernetes Secret` (ساخته‌شده توسط Ansible) تزریق می‌شوند.
-
-## پیش‌نیازها
-- نصب بودن Python 3 و Ansible روی ماشین اجراکننده
-- نصب کالکشن‌های مورد نیاز Ansible:
-
-```bash
-cd ansible
-ansible-galaxy collection install -r requirements.yml
+```text
+log-monitoring/
+├── ansible/                  # پلی‌بوک‌ها و رول‌های استقرار K3s و ELK
+├── k8s/
+│   ├── 02-logstash-configmap.yaml   # تنظیمات logstash.yml و پایپ‌لاین logstash.conf
+│   ├── 03b-es-template-job.yaml     # ConfigMap و Job ثبت قالب‌های ES
+│   └── 05-logstash.yaml             # Deployment، Service و PVC مربوط به Logstash
+├── scripts/
+│   └── inspect_logs.py              # تحلیل ساختار، Encoding و آمار مرجع فایل‌های خام
+└── docs/
+    ├── decisions.md                 # تصمیمات فنی، Trade-offها و محدودیت‌ها
+    └── pipeline-validation.md       # گزارش شناخت داده و اعتبارسنجی ورود ۲۰,۸۶۸ رکورد
 ```
 
-## تنظیمات اولیه و راه‌اندازی
+*(مسیرهای مربوط به داشبورد Kibana، ILM، آرشیو خودکار، تست‌های خرابی/کارایی و Runbook در فازهای بعدی اضافه می‌شوند.)*
 
-۱. فایل رمزها را از روی نمونه بسازید و مقادیر `elastic_password`، `kibana_system_password`، `logstash_writer_password` و `kibana_encryption_key` (حداقل ۳۲ کاراکتر) را در آن تنظیم کنید:
-```bash
-cp ansible/vars/secrets.yml.example ansible/vars/secrets.yml
-```
+## پیش‌نیازها و راه‌اندازی
 
-۲. **اجرا روی سیستم لوکال (مناسب برای ارزیابی):**
-```bash
-cd ansible
-ansible-playbook -i inventory/local.ini deploy.yml -K
-```
+* سرور لینوکسی (یا VM) دارای **K3s** و فضای ذخیره‌سازی کافی برای PVCهای Elasticsearch و Logstash
+* **Ansible** روی ماشین اجراکننده
+* فایل‌های لاگ ورودی در مسیر جداگانه (فایل‌های اصلی تغییر داده نمی‌شوند)
 
-۳. **اجرا روی سرور ریموت (VPS):**
-ابتدا فایل `ansible/inventory/vps.example.ini` را به `vps.ini` کپی کرده، IP و نام کاربری سرور را وارد کنید و سپس دستور زیر را بزنید:
-```bash
-cd ansible
-ansible-playbook -i inventory/vps.ini deploy.yml -K
-```
+۱. مقادیر محرمانه (`ELASTIC_PASSWORD`، `LOGSTASH_WRITER_PASSWORD` و سایر متغیرهای موردنیاز) را پیش از اجرا در متغیرهای محیطی یا Secret کوبرنتیز (`elk-secrets` در Namespace `elk`) تنظیم کنید؛ هیچ رمزی در مخزن ذخیره نشده است.
 
-## بررسی سلامت سرویس‌ها (Health Check)
-پس از اتمام اجرا بدون خطا (`failed=0`)، وضعیت سرویس‌ها را چک کنید:
+۲. استقرار زیرساخت از طریق پلی‌بوک Ansible موجود در پوشه `ansible/` انجام می‌شود و پس از آن مانیفست‌های قالب و پایپ‌لاین در Namespace `elk` اعمال می‌شوند (ترتیب صحیح: اعمال `03b-es-template-job.yaml` پیش از شروع پردازش توسط Logstash):
 
 ```bash
-# هر سه پود باید 1/1 Running و هر دو PVC در وضعیت Bound باشند
-kubectl get pods,pvc,svc -n elk
-
-# بررسی سلامت کلاستر Elasticsearch (وضعیت باید green یا yellow باشد)
-curl -s -u "elastic:<ELASTIC_PASSWORD>" http://127.0.0.1:9200/_cluster/health?pretty
-
-# تأیید احراز هویت کاربر محدود Logstash
-curl -s -u "logstash_writer:<LOGSTASH_WRITER_PASSWORD>" http://127.0.0.1:9200/_security/_authenticate?pretty
+kubectl apply -f k8s/03b-es-template-job.yaml
+kubectl wait --for=condition=complete job/es-apply-templates -n elk --timeout=60s
+kubectl apply -f k8s/02-logstash-configmap.yaml
+kubectl apply -f k8s/05-logstash.yaml
 ```
 
-- **دسترسی به Kibana:** در اجرای لوکال آدرس `http://127.0.0.1:5601` را باز کنید. در اجرای روی VPS ابتدا تانل بزنید (`ssh -L 5601:127.0.0.1:5601 <USER>@<SERVER_IP>`) و سپس همان آدرس را باز کنید.
+*(چون فایل‌های `logstash.yml` و `logstash.conf` با `subPath` مانت شده‌اند، پس از تغییر ConfigMap یک‌بار پود Logstash را مجدداً راه‌اندازی کنید: `kubectl delete pod -n elk -l app=logstash`.)*
 
-## مستندات تکمیلی
-- جزئیات تصمیمات فنی و Trade-offها (انتخاب K3s، Ansible و پروکسی): `docs/decisions.md`
+۳. بررسی سلامت سرویس‌ها:
+
+```bash
+kubectl get pods -n elk
+kubectl logs -n elk job/es-apply-templates
+curl -s --noproxy '*' http://127.0.0.1:9600/_node/stats/pipelines | head -c 300
+```
+
+## ورود داده و دسترسی به Kibana
+
+برای جلوگیری از خوانده شدن فایل نیمه‌کپی‌شده توسط Logstash، فایل‌ها ابتدا از مبدا به `data/incoming/` کپی می‌شوند و سپس به‌صورت اتمیک (با پسوند موقت `.tmp` و `mv`) به `data/processing/` منتقل می‌شوند:
+
+```bash
+cp /opt/log-monitoring/data/incoming/20231101.json /opt/log-monitoring/data/processing/20231101.tmp
+mv -f /opt/log-monitoring/data/processing/20231101.tmp /opt/log-monitoring/data/processing/20231101.json
+```
+
+برای مشاهده لاگ‌ها در محیط گرافیکی بدون باز کردن پورت روی اینترنت، از تونل SSH استفاده کنید:
+
+```bash
+ssh -L 5601:127.0.0.1:5601 root@<SERVER_IP>
+```
+
+سپس در `http://127.0.0.1:5601` با ایجاد Data View برای الگوی `app-logs-*` روی فیلد `@timestamp` می‌توانید داده‌ها را در Discover ببینید. **نکته:** لاگ‌های ورودی مربوط به `2023-11-01` تا `2023-11-04` هستند؛ بنابراین در Discover بازه زمانی را روی **Absolute** (`2023-10-31` تا `2023-11-05`) قرار دهید.
+
+## اعتبارسنجی سریع ورود داده
+
+```bash
+curl -s --noproxy '*' -u "elastic:${ELASTIC_PASSWORD}" "http://127.0.0.1:9200/app-logs-*/_count?pretty"
+curl -s --noproxy '*' -u "elastic:${ELASTIC_PASSWORD}" "http://127.0.0.1:9200/_cat/indices/app-logs-*,logs-dlq-*?v&s=index"
+```
+
+نتیجه فعلی ثبت شده: **20,868** رکورد یکتا در ۵ ایندکس روزانه (`app-logs-2023.10.31` تا `app-logs-2023.11.04`)، همگی در وضعیت `green`. جزئیات کامل در `docs/pipeline-validation.md` قرار دارد.
+
+## وضعیت فعلی و محدودیت‌های شناخته‌شده
+
+* **تکمیل‌شده:** زیرساخت K3s + ELK 8.17.0، امنیت پایه (`logstash_writer` و Secretها)، اسکن فایل‌های خام، Index Templateها، پایپ‌لاین Logstash (BOM، Multiline، `@timestamp`، Idempotency، مسیر اولیه DLQ) و ورود کامل ۴ فایل ورودی.
+* **در انتظار تکمیل:** اعتبارسنجی نهایی `by_tag` روی کل داده‌ها، تکمیل تست DLQ برای `unexpected field type` و `truncated record`، ILM/Retention، داشبوردها و Alertهای Kibana، آرشیو خودکار فشرده و دارای متادیتا، تست‌های خرابی و کارایی، طراحی معماری Production و Runbook.
+* **محدودیت محیط آزمایشی:** ارتباط داخلی بین سرویس‌ها در کلاستر تک‌نود به‌صورت HTTP است (در طراحی Production از TLS استفاده خواهد شد).
 
 </div>
