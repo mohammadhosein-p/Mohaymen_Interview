@@ -1,0 +1,164 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: es-index-templates
+  namespace: elk
+data:
+  app-logs-template.json: |
+    {
+      "index_patterns": ["app-logs-*"],
+      "priority": 200,
+      "template": {
+        "settings": {
+          "number_of_shards": 1,
+          "number_of_replicas": 0
+        },
+        "mappings": {
+          "properties": {
+            "@timestamp": { "type": "date" },
+            "ingested_at": { "type": "date" },
+            "source_file": { "type": "keyword" },
+            "id": { "type": "keyword" },
+            "process_tag": { "type": "keyword" },
+            "parent_proc": { "type": "keyword" },
+            "timestamp": { "type": "keyword" },
+            "user_name": { "type": "keyword" },
+            "token_user_name": { "type": "keyword" },
+            "distributed_transaction_id": { "type": "keyword" },
+            "transaction_id": { "type": "keyword" },
+            "request_id": { "type": "keyword" },
+            "log_type": { "type": "keyword" },
+            "user_name_title": { "type": "keyword" },
+            "token_user_name_title": { "type": "keyword" },
+            "source_ip_port": { "type": "keyword" },
+            "source_ip": { "type": "keyword" },
+            "source_ip_chain_port": { "type": "keyword" },
+            "source_ip_chain": { "type": "keyword" },
+            "origin_ip_port": { "type": "keyword" },
+            "origin_ip": { "type": "keyword" },
+            "destination_ip_port": { "type": "keyword" },
+            "destination_ip": { "type": "keyword" },
+            "details": {
+              "type": "object",
+              "properties": {
+                "process_name": { "type": "keyword" },
+                "service_name": { "type": "keyword" },
+                "full_version": { "type": "keyword" },
+                "major_version": { "type": "keyword" },
+                "area": { "type": "keyword" },
+                "activity": { "type": "keyword" },
+                "reason": { "type": "keyword" },
+                "success": { "type": "long" },
+                "fail": { "type": "long" },
+                "cpuCoreCount": { "type": "integer" },
+                "threadFreeWorker": { "type": "integer" },
+                "threadCompletionPort": { "type": "integer" },
+                "cpuProcKernel": { "type": "double" },
+                "cpuProcTotal": { "type": "double" },
+                "cpuProcUser": { "type": "double" },
+                "cpuSysKernel": { "type": "double" },
+                "cpuSysTotal": { "type": "double" },
+                "cpuSysUser": { "type": "double" },
+                "memoryProcWorkingSet": { "type": "long" },
+                "memoryProcPeakWorkingSet": { "type": "long" },
+                "memoryProcPrivate": { "type": "long" },
+                "memoryProcVirtual": { "type": "long" },
+                "memoryProcPeakVirtual": { "type": "long" },
+                "memoryProcPaged": { "type": "long" },
+                "memoryProcPagedSystem": { "type": "long" },
+                "memoryProcNonpagedSystem": { "type": "long" },
+                "memoryProcPeakPaged": { "type": "long" },
+                "memoryProcGCTotal": { "type": "long" },
+                "memorySysFree": { "type": "long" },
+                "memorySysUse": { "type": "long" },
+                "memorySysTotal": { "type": "long" },
+                "memoryProcWorkingSetPer": { "type": "double" },
+                "memoryProcPeakWorkingSetPer": { "type": "double" },
+                "memoryProcPrivatePer": { "type": "double" },
+                "memorySysFreePer": { "type": "double" },
+                "memorySysUsePer": { "type": "double" },
+                "LOHSize": { "type": "long" },
+                "gen0Size": { "type": "long" },
+                "gen1Size": { "type": "long" },
+                "gen2Size": { "type": "long" },
+                "generation": { "type": "integer" },
+                "numberOfCollections": { "type": "long" }
+              }
+            }
+          }
+        }
+      }
+    }
+
+  logs-dlq-template.json: |
+    {
+      "index_patterns": ["logs-dlq-*"],
+      "priority": 200,
+      "template": {
+        "settings": {
+          "number_of_shards": 1,
+          "number_of_replicas": 0
+        },
+        "mappings": {
+          "properties": {
+            "@timestamp": { "type": "date" },
+            "ingested_at": { "type": "date" },
+            "source_file": { "type": "keyword" },
+            "dlq_reason": { "type": "keyword" },
+            "message": { "type": "text" }
+          }
+        }
+      }
+    }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: es-apply-templates
+  namespace: elk
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: apply-template
+          image: curlimages/curl:8.11.1
+          env:
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: elk-secrets
+                  key: ELASTIC_PASSWORD
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              echo "Waiting for Elasticsearch..."
+              until curl -fsS -u "elastic:${ELASTIC_PASSWORD}" http://elasticsearch:9200/_cluster/health >/dev/null; do
+                sleep 3
+              done
+              echo "Applying app-logs-template..."
+              curl -fsS -X PUT \
+                -u "elastic:${ELASTIC_PASSWORD}" \
+                -H "Content-Type: application/json" \
+                http://elasticsearch:9200/_index_template/app-logs-template \
+                -d @/templates/app-logs-template.json
+              echo ""
+              echo "Applying logs-dlq-template..."
+              curl -fsS -X PUT \
+                -u "elastic:${ELASTIC_PASSWORD}" \
+                -H "Content-Type: application/json" \
+                http://elasticsearch:9200/_index_template/logs-dlq-template \
+                -d @/templates/logs-dlq-template.json
+              echo ""
+              echo "Done."
+          volumeMounts:
+            - name: templates
+              mountPath: /templates
+              readOnly: true
+      volumes:
+        - name: templates
+          configMap:
+            name: es-index-templates
