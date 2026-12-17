@@ -9,20 +9,123 @@ data:
     xpack.monitoring.enabled: false
     queue.type: persisted
     queue.max_bytes: 512mb
+
   logstash.conf: |
     input {
       file {
         path => "/data/processing/*.json"
         start_position => "beginning"
         sincedb_path => "/usr/share/logstash/data/sincedb_logs"
+        codec => multiline {
+          pattern => "^(\uFEFF)?\{"
+          negate => true
+          what => "previous"
+          auto_flush_interval => 10
+          max_lines => 500
+        }
+      }
+    }
+
+    filter {
+      mutate {
+        add_field => { "ingested_at" => "%{@timestamp}" }
+      }
+      if [log][file][path] {
+        mutate { add_field => { "source_file" => "%{[log][file][path]}" } }
+      } else if [path] {
+        mutate { add_field => { "source_file" => "%{path}" } }
+      }
+
+      mutate {
+        gsub => [ "message", "^\uFEFF", "" ]
+        strip => [ "message" ]
+      }
+
+      if [message] == "" {
+        drop { }
+      }
+
+      json {
+        source => "message"
+        tag_on_failure => ["_jsonparsefailure"]
+      }
+
+      if "_jsonparsefailure" in [tags] {
+        mutate {
+          add_field => {
+            "[@metadata][target]" => "dlq"
+            "dlq_reason" => "invalid_json"
+          }
+        }
+      } else {
+        if [log_type] {
+          mutate { strip => [ "log_type" ] }
+        }
+
+        if ![id] or [id] == "" {
+          mutate {
+            add_field => {
+              "[@metadata][target]" => "dlq"
+              "dlq_reason" => "missing_id"
+            }
+          }
+        } else if ![timestamp] or [timestamp] == "" {
+          mutate {
+            add_field => {
+              "[@metadata][target]" => "dlq"
+              "dlq_reason" => "missing_timestamp"
+            }
+          }
+        } else if [process_tag] not in [
+          "Performance.Metric.StatisticsPartial",
+          "Performance.GC.StatisticsPartial",
+          "log.rotation.Event"
+        ] {
+          mutate {
+            add_field => {
+              "[@metadata][target]" => "dlq"
+              "dlq_reason" => "unknown_log_type"
+            }
+          }
+        } else {
+          date {
+            match => [ "timestamp", "ISO8601" ]
+            target => "@timestamp"
+            tag_on_failure => ["_dateparsefailure"]
+          }
+
+          if "_dateparsefailure" in [tags] {
+            mutate {
+              add_field => {
+                "[@metadata][target]" => "dlq"
+                "dlq_reason" => "invalid_timestamp"
+              }
+            }
+          } else {
+            mutate {
+              add_field => { "[@metadata][target]" => "valid" }
+              remove_field => [ "message", "event" ]
+            }
+          }
+        }
       }
     }
 
     output {
-      elasticsearch {
-        hosts => ["http://elasticsearch:9200"]
-        user => "logstash_writer"
-        password => "${LOGSTASH_WRITER_PASSWORD}"
-        index => "app-logs-test"
+      if [@metadata][target] == "valid" {
+        elasticsearch {
+          hosts => ["http://elasticsearch:9200"]
+          user => "logstash_writer"
+          password => "${LOGSTASH_WRITER_PASSWORD}"
+          index => "app-logs-%{+YYYY.MM.dd}"
+          document_id => "%{id}"
+        }
+      } else {
+        elasticsearch {
+          hosts => ["http://elasticsearch:9200"]
+          user => "logstash_writer"
+          password => "${LOGSTASH_WRITER_PASSWORD}"
+          index => "logs-dlq-%{+YYYY.MM.dd}"
+        }
       }
     }
