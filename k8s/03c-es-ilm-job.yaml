@@ -1,0 +1,100 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: es-ilm-policies
+  namespace: elk
+data:
+  app-logs-retention-policy.json: |
+    {
+      "policy": {
+        "phases": {
+          "hot": {
+            "min_age": "0ms",
+            "actions": {
+              "set_priority": {
+                "priority": 100
+              }
+            }
+          },
+          "delete": {
+            "min_age": "30d",
+            "actions": {
+              "delete": {}
+            }
+          }
+        }
+      }
+    }
+
+  app-logs-rollover-policy.json: |
+    {
+      "policy": {
+        "phases": {
+          "hot": {
+            "min_age": "0ms",
+            "actions": {
+              "rollover": {
+                "max_primary_shard_size": "25gb",
+                "max_age": "7d"
+              },
+              "set_priority": {
+                "priority": 100
+              }
+            }
+          },
+          "delete": {
+            "min_age": "30d",
+            "actions": {
+              "delete": {}
+            }
+          }
+        }
+      }
+    }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: es-apply-ilm
+  namespace: elk
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: apply-ilm
+          image: curlimages/curl:8.10.1
+          env:
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: elk-secrets
+                  key: ELASTIC_PASSWORD
+          volumeMounts:
+            - name: ilm-policies
+              mountPath: /ilm
+              readOnly: true
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              ES_URL="http://elasticsearch:9200"
+
+              echo "1. Registering app-logs-retention-policy (30d retention for daily indices)..."
+              curl -fsS -X PUT -u "elastic:${ELASTIC_PASSWORD}"                 -H "Content-Type: application/json"                 "${ES_URL}/_ilm/policy/app-logs-retention-policy"                 -d @/ilm/app-logs-retention-policy.json
+              echo ""
+
+              echo "2. Registering app-logs-rollover-policy (Production rollover + 30d retention)..."
+              curl -fsS -X PUT -u "elastic:${ELASTIC_PASSWORD}"                 -H "Content-Type: application/json"                 "${ES_URL}/_ilm/policy/app-logs-rollover-policy"                 -d @/ilm/app-logs-rollover-policy.json
+              echo ""
+
+              echo "3. Attaching retention policy to existing app-logs-* indices..."
+              curl -fsS -X PUT -u "elastic:${ELASTIC_PASSWORD}"                 -H "Content-Type: application/json"                 "${ES_URL}/app-logs-*/_settings"                 -d '{"index.lifecycle.name":"app-logs-retention-policy"}'
+              echo ""
+
+              echo "ILM policies successfully applied."
+      volumes:
+        - name: ilm-policies
+          configMap:
+            name: es-ilm-policies

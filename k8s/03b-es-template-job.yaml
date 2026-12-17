@@ -11,7 +11,8 @@ data:
       "template": {
         "settings": {
           "number_of_shards": 1,
-          "number_of_replicas": 0
+          "number_of_replicas": 0,
+          "index.lifecycle.name": "app-logs-retention-policy"
         },
         "mappings": {
           "properties": {
@@ -97,14 +98,21 @@ data:
       "template": {
         "settings": {
           "number_of_shards": 1,
-          "number_of_replicas": 0
+          "number_of_replicas": 0,
+          "index.lifecycle.name": "app-logs-retention-policy"
         },
         "mappings": {
+          "dynamic": false,
           "properties": {
             "@timestamp": { "type": "date" },
             "ingested_at": { "type": "date" },
             "source_file": { "type": "keyword" },
             "dlq_reason": { "type": "keyword" },
+            "es_error_reason": { "type": "text" },
+            "id": { "type": "keyword" },
+            "process_tag": { "type": "keyword" },
+            "timestamp": { "type": "keyword" },
+            "tags": { "type": "keyword" },
             "message": { "type": "text" }
           }
         }
