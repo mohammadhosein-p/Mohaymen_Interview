@@ -1,0 +1,17 @@
+---
+project_sync_dirs:
+  - src: k8s
+    mode: "0644"
+  - src: logstash
+    mode: "0644"
+  - src: elasticsearch
+    mode: "0644"
+  - src: docs
+    mode: "0644"
+  - src: scripts
+    mode: "0755"
+
+project_sync_files:
+  - docker-compose.yml
+  - README.md
+  - .env.example

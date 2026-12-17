@@ -20,6 +20,10 @@
       tags:
         - k3s
 
+    - role: project_sync
+      tags:
+        - project_sync
+
     - role: elk_prepare
       tags:
         - elk_prepare

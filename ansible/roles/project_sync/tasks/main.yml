@@ -1,0 +1,30 @@
+---
+- name: "Ensure target project directory exists"
+  become: true
+  ansible.builtin.file:
+    path: "{{ target_dir }}"
+    state: directory
+    owner: "{{ ansible_user_id }}"
+    group: "{{ ansible_user_id }}"
+    mode: "0755"
+
+- name: "Sync project directories to remote server (skipped on local)"
+  when: ansible_connection | default('ssh') != 'local'
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../{{ item.src }}"
+    dest: "{{ target_dir }}/"
+    owner: "{{ ansible_user_id }}"
+    group: "{{ ansible_user_id }}"
+    directory_mode: "0755"
+    mode: "{{ item.mode }}"
+  loop: "{{ project_sync_dirs }}"
+
+- name: "Sync project root files to remote server (skipped on local)"
+  when: ansible_connection | default('ssh') != 'local'
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../{{ item }}"
+    dest: "{{ target_dir }}/{{ item }}"
+    owner: "{{ ansible_user_id }}"
+    group: "{{ ansible_user_id }}"
+    mode: "0644"
+  loop: "{{ project_sync_files }}"
