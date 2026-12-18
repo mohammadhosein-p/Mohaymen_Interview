@@ -52,6 +52,16 @@ data:
               summary: "MSSE.BaseModule memory, thread pool, or failure anomaly"
               description: "Private memory > 550MB, free worker threads < 9950, or fail count > 0 detected (value={{ $value }})."
 
+          - alert: LogIngestionStopped
+            expr: elk_elasticsearch_up == 1 and elk_service_recent_logs_count == 0
+            for: 1m
+            labels:
+              severity: warning
+              category: service
+            annotations:
+              summary: "No new service logs received in the last 15 minutes"
+              description: "Recent metric log count dropped to 0 over the 15m evaluation window."
+
           - alert: DLQErrorSpike
             expr: elk_service_dlq_errors_window > 0
             for: 15s
@@ -75,14 +85,14 @@ data:
               description: "Elasticsearch availability or health check failed (value={{ $value }})."
 
           - alert: ElasticsearchResourcePressure
-            expr: elk_elasticsearch_disk_used_percent > 80 or elk_elasticsearch_jvm_heap_percent > 85
+            expr: elk_elasticsearch_disk_used_percent > 80 or elk_elasticsearch_jvm_heap_percent > 85 or increase(elk_elasticsearch_indexing_rejections_total[5m]) > 0
             for: 1m
             labels:
               severity: warning
               category: infrastructure
             annotations:
-              summary: "Elasticsearch high disk (>80%) or JVM heap (>85%) usage"
-              description: "Resource threshold exceeded on Elasticsearch node (value={{ $value }}%)."
+              summary: "Elasticsearch high disk (>80%), JVM heap (>85%), or indexing rejections"
+              description: "Resource or indexing pressure detected on Elasticsearch node (value={{ $value }})."
 
           - alert: LogstashDownOrBackpressure
             expr: elk_logstash_up == 0 or elk_logstash_pq_used_percent > 70
@@ -93,6 +103,16 @@ data:
             annotations:
               summary: "Logstash is DOWN or Persistent Queue > 70% full"
               description: "Logstash unreachable or backpressure building up (value={{ $value }})."
+
+          - alert: ArchiveBacklogGrowing
+            expr: elk_archive_backlog_files > 10
+            for: 5m
+            labels:
+              severity: warning
+              category: infrastructure
+            annotations:
+              summary: "Archive backlog exceeds 10 pending files in processing/"
+              description: "{{ $value }} files are still waiting in processing/ without being archived."
 ---
 apiVersion: v1
 kind: ConfigMap
