@@ -1,0 +1,284 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: elk
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets:
+                - alertmanager:9093
+
+    rule_files:
+      - /etc/prometheus/alert-rules.yml
+
+    scrape_configs:
+      - job_name: "prometheus"
+        static_configs:
+          - targets: ["localhost:9090"]
+
+      - job_name: "elk-pipeline-and-service"
+        metrics_path: /metrics
+        static_configs:
+          - targets: ["elk-metrics-exporter:9114"]
+
+  alert-rules.yml: |
+    groups:
+      - name: service_operational_alerts
+        rules:
+          - alert: HighSystemCPUSpike
+            expr: elk_service_max_system_cpu_percent > 25
+            for: 30s
+            labels:
+              severity: critical
+              category: service
+            annotations:
+              summary: "High System CPU spike detected (> 25%)"
+              description: "System CPU reached {{ $value }}% in the last 15m (threshold > 25%)."
+
+          - alert: ServiceMemoryOrThreadAnomaly
+            expr: (elk_service_max_private_memory_bytes > 576716800) or (elk_service_min_free_worker_threads < 9950) or (elk_service_fail_events_window > 0)
+            for: 30s
+            labels:
+              severity: warning
+              category: service
+            annotations:
+              summary: "MSSE.BaseModule memory, thread pool, or failure anomaly"
+              description: "Private memory > 550MB, free worker threads < 9950, or fail count > 0 detected (value={{ $value }})."
+
+          - alert: DLQErrorSpike
+            expr: elk_service_dlq_errors_window > 0
+            for: 15s
+            labels:
+              severity: warning
+              category: service
+            annotations:
+              summary: "New quarantined records detected in logs-dlq-*"
+              description: "{{ $value }} failed log event(s) routed to logs-dlq-* in the last 15m."
+
+      - name: pipeline_infrastructure_alerts
+        rules:
+          - alert: ElasticsearchDownOrUnhealthy
+            expr: elk_elasticsearch_up == 0 or elk_elasticsearch_cluster_status > 0
+            for: 30s
+            labels:
+              severity: critical
+              category: infrastructure
+            annotations:
+              summary: "Elasticsearch is DOWN or cluster health is not green"
+              description: "Elasticsearch availability or health check failed (value={{ $value }})."
+
+          - alert: ElasticsearchResourcePressure
+            expr: elk_elasticsearch_disk_used_percent > 80 or elk_elasticsearch_jvm_heap_percent > 85
+            for: 1m
+            labels:
+              severity: warning
+              category: infrastructure
+            annotations:
+              summary: "Elasticsearch high disk (>80%) or JVM heap (>85%) usage"
+              description: "Resource threshold exceeded on Elasticsearch node (value={{ $value }}%)."
+
+          - alert: LogstashDownOrBackpressure
+            expr: elk_logstash_up == 0 or elk_logstash_pq_used_percent > 70
+            for: 30s
+            labels:
+              severity: critical
+              category: infrastructure
+            annotations:
+              summary: "Logstash is DOWN or Persistent Queue > 70% full"
+              description: "Logstash unreachable or backpressure building up (value={{ $value }})."
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alertmanager-config
+  namespace: elk
+data:
+  alertmanager.yml: |
+    global:
+      resolve_timeout: 1m
+
+    route:
+      receiver: "webhook-logger"
+      group_by: ["alertname", "category", "severity"]
+      group_wait: 10s
+      group_interval: 30s
+      repeat_interval: 1h
+
+    receivers:
+      - name: "webhook-logger"
+        webhook_configs:
+          - url: "http://127.0.0.1:5001/webhook"
+            send_resolved: true
+
+  webhook_receiver.py: |
+    import json
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class WebhookHandler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", 0))
+            raw = self.rfile.read(length).decode("utf-8")
+            try:
+                payload = json.loads(raw)
+                status = payload.get("status", "unknown").upper()
+                for a in payload.get("alerts", []):
+                    labels = a.get("labels", {})
+                    ann = a.get("annotations", {})
+                    print(
+                        f"[ALERTMANAGER][{status}][{labels.get('severity','?').upper()}][{labels.get('category','?')}] "
+                        f"{labels.get('alertname','?')}: {ann.get('summary','')} | {ann.get('description','')}",
+                        flush=True,
+                    )
+            except Exception as exc:
+                print(f"[WEBHOOK RAW] {exc}: {raw}", flush=True)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"ok\n")
+
+        def log_message(self, format, *args):
+            return
+
+    print("Alertmanager Webhook Receiver listening on :5001/webhook", flush=True)
+    HTTPServer(("0.0.0.0", 5001), WebhookHandler).serve_forever()
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alertmanager
+  namespace: elk
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: alertmanager
+  template:
+    metadata:
+      labels:
+        app: alertmanager
+    spec:
+      containers:
+        - name: alertmanager
+          image: prom/alertmanager:v0.27.0
+          args:
+            - "--config.file=/etc/alertmanager/alertmanager.yml"
+            - "--storage.path=/alertmanager"
+          ports:
+            - containerPort: 9093
+              name: http
+          volumeMounts:
+            - name: config-vol
+              mountPath: /etc/alertmanager/alertmanager.yml
+              subPath: alertmanager.yml
+            - name: data-vol
+              mountPath: /alertmanager
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "200m"
+              memory: "128Mi"
+        - name: webhook-receiver
+          image: python:3.12-alpine
+          command: ["python3", "/app/webhook_receiver.py"]
+          ports:
+            - containerPort: 5001
+              name: webhook
+          volumeMounts:
+            - name: config-vol
+              mountPath: /app/webhook_receiver.py
+              subPath: webhook_receiver.py
+          resources:
+            requests:
+              cpu: "20m"
+              memory: "32Mi"
+            limits:
+              cpu: "100m"
+              memory: "64Mi"
+      volumes:
+        - name: config-vol
+          configMap:
+            name: alertmanager-config
+        - name: data-vol
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alertmanager
+  namespace: elk
+spec:
+  selector:
+    app: alertmanager
+  ports:
+    - name: http
+      port: 9093
+      targetPort: 9093
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: elk
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: prometheus
+  template:
+    metadata:
+      labels:
+        app: prometheus
+    spec:
+      securityContext:
+        runAsUser: 65534
+        fsGroup: 65534
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v2.55.1
+          args:
+            - "--config.file=/etc/prometheus/prometheus.yml"
+            - "--storage.tsdb.path=/prometheus"
+            - "--storage.tsdb.retention.time=7d"
+            - "--web.enable-lifecycle"
+          ports:
+            - containerPort: 9090
+              name: http
+          volumeMounts:
+            - name: config-vol
+              mountPath: /etc/prometheus
+            - name: data-vol
+              mountPath: /prometheus
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+      volumes:
+        - name: config-vol
+          configMap:
+            name: prometheus-config
+        - name: data-vol
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: elk
+spec:
+  selector:
+    app: prometheus
+  ports:
+    - name: http
+      port: 9090
+      targetPort: 9090
