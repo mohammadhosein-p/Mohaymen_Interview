@@ -21,12 +21,18 @@ data:
     #!/usr/bin/env python3
     """
     ELK Prometheus Exporter (Steps 11 & 18)
-    Exposes standard Prometheus /metrics on port 9114 for:
-    - Elasticsearch health, CPU, JVM heap, disk, doc counts (Step 18)
-    - Logstash availability, pipeline throughput, Persistent Queue, DLQ, JVM heap (Step 18)
-    - Service operational log-query metrics over a sliding window (Step 11)
-    Runs independently of Elasticsearch: if ES or Logstash goes down,
-    the exporter stays UP and reports *_up 0 so Prometheus/Alertmanager fires alerts.
+    Covers all 11 required self-monitoring metrics:
+    1. Input Event Rate (elk_logstash_events_in_total)
+    2. Output Event Rate (elk_logstash_events_out_total)
+    3. Failed Event Rate (elk_elasticsearch_dlq_docs_total, elk_service_dlq_errors_window, elk_logstash_dlq_events_total)
+    4. Queue Utilization (elk_logstash_pq_used_percent)
+    5. Pipeline Processing Time (elk_logstash_pipeline_duration_ms_total)
+    6. Elasticsearch Cluster Health (elk_elasticsearch_cluster_status)
+    7. Indexing Rejections (elk_elasticsearch_indexing_rejections_total)
+    8. JVM Heap Usage (elk_elasticsearch_jvm_heap_percent, elk_logstash_jvm_heap_percent)
+    9. Disk Utilization (elk_elasticsearch_disk_used_percent)
+    10. Component Availability (elk_elasticsearch_up, elk_logstash_up)
+    11. Archive Backlog (elk_archive_backlog_files, elk_archive_backlog_bytes)
     """
 
     import base64
@@ -35,12 +41,14 @@ data:
     import urllib.error
     import urllib.request
     from http.server import BaseHTTPRequestHandler, HTTPServer
+    from pathlib import Path
 
 
     ES_URL = os.getenv("ES_URL", "http://elasticsearch:9200").rstrip("/")
     ES_USER = os.getenv("ES_USER", "elastic")
     ES_PASSWORD = os.getenv("ELASTIC_PASSWORD", "")
     LOGSTASH_URL = os.getenv("LOGSTASH_URL", "http://logstash-metrics:9600").rstrip("/")
+    PROCESSING_DIR = Path(os.getenv("PROCESSING_DIR", "/data/processing"))
     LOOKBACK_MINUTES = int(os.getenv("LOOKBACK_MINUTES", "15"))
     LISTEN_PORT = int(os.getenv("EXPORTER_PORT", "9114"))
 
@@ -70,20 +78,33 @@ data:
             lines.append(f"# TYPE {name} {mtype}")
             lines.append(f"{name} {value}")
 
-        # =========================================================================
-        # 1. Elasticsearch Infrastructure Metrics (Step 18)
-        # =========================================================================
+        # 1. Archive Backlog Metrics (independent of ES & Logstash)
+        backlog_files = 0
+        backlog_bytes = 0
+        try:
+            if PROCESSING_DIR.exists():
+                for p in PROCESSING_DIR.glob("*.json"):
+                    if p.is_file():
+                        backlog_files += 1
+                        backlog_bytes += p.stat().st_size
+        except Exception:
+            pass
+        add("elk_archive_backlog_files", backlog_files, "gauge", "Number of .json files waiting in processing directory")
+        add("elk_archive_backlog_bytes", backlog_bytes, "gauge", "Total bytes of .json files waiting in processing directory")
+
+        # 2. Elasticsearch Infrastructure & Service Metrics
         try:
             health = http_json(f"{ES_URL}/_cluster/health", auth=True)
             es_status = health.get("status", "red")
             status_map = {"green": 0, "yellow": 1, "red": 2}
             unassigned = int(health.get("unassigned_shards", 0))
 
-            nodes_stats = http_json(f"{ES_URL}/_nodes/stats/os,jvm,fs", auth=True)
+            nodes_stats = http_json(f"{ES_URL}/_nodes/stats/os,jvm,fs,thread_pool", auth=True)
             node = next(iter(nodes_stats.get("nodes", {}).values()), {})
 
             es_cpu = float(node.get("os", {}).get("cpu", {}).get("percent", 0))
             es_heap = float(node.get("jvm", {}).get("mem", {}).get("heap_used_percent", 0))
+            write_rejected = int(node.get("thread_pool", {}).get("write", {}).get("rejected", 0))
 
             fs_total = node.get("fs", {}).get("total", {})
             disk_total = int(fs_total.get("total_in_bytes", 0))
@@ -100,12 +121,11 @@ data:
             add("elk_elasticsearch_jvm_heap_percent", es_heap, "gauge", "Elasticsearch JVM heap used percent")
             add("elk_elasticsearch_disk_used_percent", disk_used_pct, "gauge", "Elasticsearch filesystem disk used percent")
             add("elk_elasticsearch_disk_available_bytes", disk_avail, "gauge", "Elasticsearch filesystem available bytes")
+            add("elk_elasticsearch_indexing_rejections_total", write_rejected, "counter", "Total Elasticsearch write thread_pool indexing rejections")
             add("elk_elasticsearch_app_logs_total", app_cnt, "gauge", "Total indexed documents in app-logs-*")
             add("elk_elasticsearch_dlq_docs_total", dlq_cnt, "gauge", "Total quarantined documents in logs-dlq-*")
 
-            # =====================================================================
-            # 2. Service Log-Query Metrics over Sliding Window (Step 11)
-            # =====================================================================
+            # Service Log-Query Metrics over Sliding Window (Step 11)
             svc_query = {
                 "size": 0,
                 "query": {
@@ -152,9 +172,7 @@ data:
         except Exception:
             add("elk_elasticsearch_up", 0, "gauge", "1 if Elasticsearch API is reachable, 0 otherwise")
 
-        # =========================================================================
         # 3. Logstash Pipeline Metrics (Step 18)
-        # =========================================================================
         try:
             ls = http_json(f"{LOGSTASH_URL}/_node/stats/pipelines,jvm", auth=False, timeout=4)
             ls_heap = float(ls.get("jvm", {}).get("mem", {}).get("heap_used_percent", 0))
@@ -205,7 +223,6 @@ data:
                 self.end_headers()
 
         def log_message(self, format, *args):
-            # Keep container logs quiet for routine 15s Prometheus scrapes
             return
 
 
@@ -242,6 +259,8 @@ spec:
               value: "elastic"
             - name: LOGSTASH_URL
               value: "http://logstash-metrics:9600"
+            - name: PROCESSING_DIR
+              value: "/data/processing"
             - name: LOOKBACK_MINUTES
               value: "15"
             - name: EXPORTER_PORT
@@ -274,10 +293,17 @@ spec:
             - name: script-vol
               mountPath: /scripts
               readOnly: true
+            - name: log-data
+              mountPath: /data
+              readOnly: true
       volumes:
         - name: script-vol
           configMap:
             name: elk-exporter-script
+        - name: log-data
+          hostPath:
+            path: /opt/log-monitoring/data
+            type: Directory
 ---
 apiVersion: v1
 kind: Service
