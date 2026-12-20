@@ -1,0 +1,68 @@
+{
+    "label": "tuned",
+    "timestamp_utc": "2026-12-18T20:07:16.085089+00:00",
+    "pipeline_config": {
+        "workers": 4,
+        "batch_size": 1000,
+        "batch_delay": 100,
+        "queue_type": null,
+        "queue_checkpoint_writes": null
+    },
+    "dataset": {
+        "file_size_mb": 390.58,
+        "expected_records": 208680
+    },
+    "metrics": {
+        "ingestion_throughput_avg_eps": 1692.7,
+        "ingestion_throughput_peak_eps": 2816.5,
+        "end_to_end_ingestion_time_sec": 123.28,
+        "ingestion_latency_e2e_sojourn": {
+            "p50_sec": 63.03,
+            "p95_sec": 107.57,
+            "p99_sec": 111.57
+        },
+        "processing_latency_per_event_ms": {
+            "logstash_avg_ms": 0.513,
+            "logstash_interval_p50_ms": 0.403,
+            "logstash_interval_p95_ms": 2.188,
+            "logstash_interval_p99_ms": 15.287,
+            "es_indexing_avg_ms": 0.107
+        },
+        "logstash_cpu_percent": {
+            "avg": 38.8,
+            "max": 81.0
+        },
+        "logstash_heap_percent": {
+            "avg": 34.7,
+            "max": 61.0
+        },
+        "elasticsearch_cpu_percent": {
+            "avg": 35.4,
+            "max": 98.0
+        },
+        "elasticsearch_heap_percent": {
+            "avg": 43.2,
+            "max": 70.0
+        },
+        "queue_utilization_percent": {
+            "avg": 6.45,
+            "max": 12.62
+        },
+        "indexing_rejections_delta": 0,
+        "storage_consumption": {
+            "es_store_mb": 193.48,
+            "raw_input_mb": 390.58,
+            "compression_vs_raw_ratio": 0.495,
+            "bytes_per_doc": 972.2
+        },
+        "final_data_integrity": {
+            "expected_docs": 208680,
+            "actual_docs": 208680,
+            "missing_docs": 0,
+            "dlq_delta": 0,
+            "unique_ids_cardinality_est": 208500,
+            "integrity_pass": true
+        }
+    },
+    "samples_count": 57
+}
